@@ -12,6 +12,8 @@ pub enum K {
     Code,
     Bool,
     Int,
+    /// decimal number (numeric column)
+    Dec,
     Date,
     Ref(&'static str),
     Choice(&'static [&'static str]),
@@ -127,9 +129,10 @@ pub fn entities() -> Vec<Entity> {
             .list(&["date", "category", "description", "user_id", "targetuser_id", "ipaddr"])
             .readonly(),
         Entity::new("portalSetting", "portal_setting", "Setting", "name", Module("module"))
-            .f(&[("name", Str), ("module", Str), ("type", Choice(&["Text", "Array", "Hashmap", "Date", "Number", "Xml"])),
-                ("datum_type", Choice(&["", "String", "Integer", "Float", "Date", "DateTime", "Array"])), ("text", Text), ("date_value", Date), ("number", Int)])
-            .list(&["name", "module", "type", "text", "date_value", "number", "datum_type"])
+            .f(&[("name", Str), ("module", Str), ("type", Choice(&["Text", "Array", "Hashmap", "Date", "Number", "Decimal", "Xml"])),
+                ("datum_type", Choice(&["", "String", "Integer", "Float", "Date", "DateTime", "Array"])), ("text", Text), ("date_value", Date), ("number", Int),
+                ("decimal_value", Dec)])
+            .list(&["name", "module", "type", "text", "date_value", "number", "decimal_value", "datum_type"])
             .order("id"),
         Entity::new("portalPage", crate::db::page_t(), "Page", "title", Module("module"))
             .f(&[("title", Str), ("slug", Str), ("module", Str), ("published", Bool), ("requirelogin", Bool), ("allowedroles", Str),
@@ -305,6 +308,7 @@ fn sqltype(k: K) -> Option<&'static str> {
         K::Text | K::Code => "text",
         K::Bool => "boolean",
         K::Int => "integer",
+        K::Dec => "decimal(30,10)",
         K::Date => "timestamp",
         K::Ref(_) => "bigint",
         K::Multi(..) => return None,
@@ -327,6 +331,7 @@ fn mssql_type(k: K) -> Option<&'static str> {
         K::Text | K::Code => "nvarchar(max)",
         K::Bool => "bit",
         K::Int => "bigint",
+        K::Dec => "decimal(30,10)",
         K::Date => "datetime2",
         K::Ref(_) => "bigint",
         K::Multi(..) => return None,

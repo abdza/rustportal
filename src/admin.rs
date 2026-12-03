@@ -243,6 +243,13 @@ pub async fn index(ctx: Ctx, e: &Entity) -> Response {
                         cond.push(format!("\"{}\"={}", f.name, n));
                     }
                 }
+                K::Dec => {
+                    if let Ok(n) = v.trim().parse::<f64>() {
+                        if n.is_finite() {
+                            cond.push(format!("\"{}\"={}", f.name, n));
+                        }
+                    }
+                }
                 K::Bool => cond.push(format!("\"{}\" is {}", f.name, if v == "true" || v == "1" { "true" } else { "not true" })),
                 _ => cond.push(format!("\"{}\"={}", f.name, lit(&json!(v)))),
             }
@@ -726,6 +733,7 @@ async fn form(ctx: &mut Ctx, e: &Entity, r: &Row, id: Option<i64>) -> String {
             K::Code => format!("<textarea name=\"{n}\" id=\"{n}\" class=\"code-edit\" rows=\"{}\" spellcheck=\"false\" >{}</textarea>", if n == "content" { 24 } else { 6 }, esc(&t)),
             K::Bool => format!("<input type=\"hidden\" name=\"_{n}\" /><input type=\"checkbox\" name=\"{n}\"{} id=\"{n}\" />", if v == json!(true) { " checked=\"checked\"" } else { "" }),
             K::Int => format!("<input type=\"number\" name=\"{n}\" value=\"{}\" id=\"{n}\" />", esc(&t)),
+            K::Dec => format!("<input type=\"number\" step=\"any\" name=\"{n}\" value=\"{}\" id=\"{n}\" />", esc(&t)),
             K::Date => format!("<input type=\"datetime-local\" name=\"{n}\" value=\"{}\" id=\"{n}\" />", esc(&t.replace(' ', "T").chars().take(16).collect::<String>())),
             K::Choice(opts) => {
                 let mut o = format!("<select name=\"{n}\" id=\"{n}\" >");
@@ -808,7 +816,7 @@ pub async fn create(mut ctx: Ctx, e: &Entity) -> Response {
     for f in &e.fields {
         if ctx.params.contains_key(f.name) {
             let v = ctx.p(f.name);
-            r.insert(f.name.to_string(), match f.kind { K::Ref(_) | K::Int => v.parse::<i64>().map(|x| json!(x)).unwrap_or(Value::Null), _ => json!(v) });
+            r.insert(f.name.to_string(), match f.kind { K::Ref(_) | K::Int => v.parse::<i64>().map(|x| json!(x)).unwrap_or(Value::Null), K::Dec => dec_value(&v), _ => json!(v) });
         }
     }
     if e.name == "portalPage" {
@@ -863,6 +871,7 @@ async fn gather(ctx: &Ctx, e: &Entity, existing: Option<&Row>) -> Result<Row, St
             K::Multi(..) => continue,
             K::Bool => json!(ctx.params.contains_key(n) && raw != "false" && raw != "0"),
             K::Int | K::Ref(_) => raw.trim().parse::<i64>().map(|x| json!(x)).unwrap_or(Value::Null), // "" and "null" are no value
+            K::Dec => dec_value(&raw),
             K::Date => if raw.trim().is_empty() { Value::Null } else { json!(raw.trim().replace('T', " ")) },
             K::Password => {
                 if raw.is_empty() {
@@ -1289,5 +1298,13 @@ mod tests {
         assert!(vim.contains("var vimMode = true;"));
         assert!(vim.contains("ace/keyboard/vim"));
         assert!(vim.contains("VimApi.defineEx('write', 'w'"));
+    }
+}
+
+/// A posted decimal: a finite number (commas allowed as thousands separators), or no value.
+fn dec_value(raw: &str) -> Value {
+    match raw.trim().replace(',', "").parse::<f64>() {
+        Ok(x) if x.is_finite() => json!(x),
+        _ => Value::Null,
     }
 }

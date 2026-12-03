@@ -1913,12 +1913,13 @@ async fn export_settings(ctx: Ctx, id: i64) -> Response {
         let mut x = crate::xlsxstream::XlsxStream::create(
             tmp.to_str().unwrap_or(""),
             "Settings",
-            vec!["Name".into(), "Type".into(), "Datum Type".into(), "Text".into(), "Date Value".into(), "Number".into()],
+            vec!["Name".into(), "Type".into(), "Datum Type".into(), "Text".into(), "Date Value".into(), "Number".into(), "Decimal Value".into()],
         )?;
         for r in &settings {
             let dv: String = s(r, "date_value").chars().take(10).collect();
             let num = i(r, "number").map(|n| n.to_string()).unwrap_or_default();
-            x.write_row(&[json!(s(r, "name")), json!(s(r, "type")), json!(s(r, "datum_type")), json!(s(r, "text")), json!(dv), json!(num)])?;
+            let dec = s(r, "decimal_value");
+            x.write_row(&[json!(s(r, "name")), json!(s(r, "type")), json!(s(r, "datum_type")), json!(s(r, "text")), json!(dv), json!(num), json!(dec)])?;
         }
         x.finish()?;
         let data = std::fs::read(&tmp)?;
@@ -1971,6 +1972,7 @@ async fn import_settings(mut ctx: Ctx, id: i64) -> Response {
         let text = cell(3);
         let dstr = cell(4);
         let nstr = cell(5);
+        let decstr = cell(6).replace(',', "");
         let data = row! {
             "module"=>name.clone(),
             "name"=>sname.clone(),
@@ -1978,7 +1980,8 @@ async fn import_settings(mut ctx: Ctx, id: i64) -> Response {
             "datum_type"=>if dtype.is_empty() { Value::Null } else { json!(dtype) },
             "text"=>if text.is_empty() { Value::Null } else { json!(text) },
             "date_value"=>if dstr.is_empty() { Value::Null } else { json!(dstr) },
-            "number"=>nstr.parse::<i64>().map(|n| json!(n)).unwrap_or(Value::Null)
+            "number"=>nstr.parse::<i64>().map(|n| json!(n)).unwrap_or(Value::Null),
+            "decimal_value"=>decstr.parse::<f64>().ok().filter(|x| x.is_finite()).map(|x| json!(x)).unwrap_or(Value::Null)
         };
         let existing = db.first("select id from portal_setting where module=:m and name=:n", &row! {"m"=>name.clone(),"n"=>sname.clone()}).await.ok().flatten();
         let res = match existing.and_then(|r| i(&r, "id")) {

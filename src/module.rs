@@ -82,13 +82,18 @@ pub fn scheduler_key(module: &str, name: &str) -> String {
     format!("{}::{}", module, name)
 }
 
+/// The numeric value of a setting row: `decimal_value` for Decimal settings, `number` otherwise.
+fn setting_num(r: &Row) -> String {
+    if s(r, "type") == "Decimal" { s(r, "decimal_value") } else { s(r, "number") }
+}
+
 fn setting_canon(typ: &str, text: &str, number: &str, date_val: &str, datum_type: &str) -> String {
     format!("{}\x01{}\x01{}\x01{}\x01{}", typ, text, number, date_val, datum_type)
 }
 
 fn setting_display(typ: &str, text: &str, number: &str, date_val: &str) -> String {
     match typ {
-        "Number" => number.to_string(),
+        "Number" | "Decimal" => number.to_string(),
         "Date" => date_val.to_string(),
         _ => text.to_string(),
     }
@@ -154,7 +159,7 @@ const TRANS_KEYS: &[&str] = &[
     "cancelbuttontext", "redirect_after", "button_class", "immediate_submission", "gotoprevstatuslist", "same_status", "cancelbutton",
 ];
 const PAGE_KEYS: &[&str] = &["title", "slug", "allowedroles", "module", "side_menu", "requirelogin", "published", "runable", "render", "fullpage", "redirectafter"];
-const SETTING_KEYS: &[&str] = &["module", "name", "text", "date_value", "number", "type", "datum_type"];
+const SETTING_KEYS: &[&str] = &["module", "name", "text", "date_value", "number", "decimal_value", "type", "datum_type"];
 const SCHED_KEYS: &[&str] = &["module", "name", "slugs", "hour", "day_of_week", "day_of_month", "enabled", "catch_up"];
 const ENDPOINT_KEYS: &[&str] = &["module", "slug", "name", "description", "handler_type", "target", "working_dir", "env_json", "header_env_json", "auth_mode", "allowed_roles", "realm", "enabled", "timeout_seconds", "max_body_mb"];
 
@@ -1094,7 +1099,7 @@ pub async fn preview_settings(db: &Db, module: &str, dir: &Path) -> Vec<SettingP
         let smod = { let m = s(x, "module"); if m.is_empty() { module.to_string() } else { m } };
         let itype = s(x, "type");
         let itext = s(x, "text");
-        let inum = s(x, "number");
+        let inum = setting_num(x);
         let idate = s(x, "date_value");
         let idatum = s(x, "datum_type");
         let inc_canon = setting_canon(&itype, &itext, &inum, &idate, &idatum);
@@ -1108,7 +1113,7 @@ pub async fn preview_settings(db: &Db, module: &str, dir: &Path) -> Vec<SettingP
             Some(c) => {
                 let ct = s(&c, "type");
                 let ctx = s(&c, "text");
-                let cn = s(&c, "number");
+                let cn = setting_num(&c);
                 let cd = s(&c, "date_value").replace(' ', "T").chars().take(19).collect::<String>();
                 let cdt = s(&c, "datum_type");
                 let cur_canon = setting_canon(&ct, &ctx, &cn, &cd, &cdt);

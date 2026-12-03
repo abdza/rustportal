@@ -631,6 +631,7 @@ pub fn setting_value(r: &Row) -> Value {
         }
         "Date" => r.get("date_value").cloned().unwrap_or(Value::Null),
         "Number" => r.get("number").cloned().unwrap_or(Value::Null),
+        "Decimal" => r.get("decimal_value").cloned().unwrap_or(Value::Null),
         _ => Value::String(text),
     }
 }
@@ -1142,6 +1143,20 @@ pub fn inject_csrf(html: &str, token: &str) -> String {
         return format!("{}{}", html, script);
     }
     html.to_string()
+}
+
+#[cfg(test)]
+mod setting_value_tests {
+    use super::*;
+    #[test]
+    fn decimal_settings_read_decimal_value() {
+        let r = row! {"type"=>"Decimal","decimal_value"=>1500.75,"number"=>3};
+        assert_eq!(setting_value(&r), serde_json::json!(1500.75));
+        let r = row! {"type"=>"Number","decimal_value"=>1500.75,"number"=>3};
+        assert_eq!(setting_value(&r), serde_json::json!(3));
+        let r = row! {"type"=>"Decimal","decimal_value"=>Value::Null};
+        assert_eq!(setting_value(&r), Value::Null);
+    }
 }
 
 #[cfg(test)]
