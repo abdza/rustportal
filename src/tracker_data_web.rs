@@ -522,7 +522,7 @@ async fn save(mut ctx: Ctx) -> Response {
         ctx.flash("file cannot be empty");
         return ctx.redirect("/portalTrackerData/create").await;
     };
-    let clean = match crate::files::validate_upload(&up) {
+    let clean = match crate::files::validate_upload(ctx.db(), &up).await {
         Ok(n) => n,
         Err(e) => {
             ctx.flash(&format!("File upload failed: {}", e));
@@ -1116,7 +1116,7 @@ async fn update(mut ctx: Ctx, id: i64) -> Response {
     }
     let mut path = s(&existing, "path");
     if let Some(up) = ctx.files.remove("fileupload").or_else(|| ctx.files.remove("file")).filter(|u| !u.filename.is_empty() || u.size > 0) {
-        let clean = match crate::files::validate_upload(&up) {
+        let clean = match crate::files::validate_upload(ctx.db(), &up).await {
             Ok(n) => n,
             Err(e) => {
                 ctx.flash(&format!("File upload failed: {}", e));

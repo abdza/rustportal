@@ -555,7 +555,7 @@ async fn api_save_upload(inner: &Arc<Inner>, field: &str, module: &str) -> Resul
 /// would place it) and register a FileLink with the given fields. Returns its id.
 async fn api_save_upload_as(inner: &Arc<Inner>, field: &str, o: Row) -> Result<Value> {
     let Some(up) = inner.files.lock().unwrap().remove(field) else { return Ok(Value::Null) };
-    crate::files::validate_upload(&up)?;
+    crate::files::validate_upload(inner.db(), &up).await?;
     let dir = s(&o, "dir");
     let filename = s(&o, "filename");
     let safe = |p: &str| !p.is_empty() && !p.starts_with('/') && p.split('/').all(|c| !c.is_empty() && c != "." && c != "..");

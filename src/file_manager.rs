@@ -5,7 +5,7 @@ use crate::db::{self, i, lit, s, Db, Row};
 use crate::files::sanitize_filename;
 use crate::row;
 use crate::web::{self, enc, esc, now_str, Ctx, Upload};
-use anyhow::{anyhow, Result};
+use anyhow::Result;
 use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::json;
@@ -116,16 +116,8 @@ fn filename_to_slug(filename: &str) -> String {
     filename.replace('.', "_")
 }
 
-fn validate_fm_upload(up: &Upload) -> Result<String> {
-    let name = sanitize_filename(&up.filename);
-    let ext = name.rsplit('.').next().unwrap_or("").to_lowercase();
-    if name.contains('.') && FM_BLOCKED_EXT.contains(&ext.as_str()) {
-        return Err(anyhow!("File type .{} is not allowed", ext));
-    }
-    if up.head().starts_with(b"MZ") || up.head().starts_with(b"\x7fELF") {
-        return Err(anyhow!("Executable files are not allowed"));
-    }
-    Ok(name)
+async fn validate_fm_upload(db: &Db, up: &Upload) -> Result<String> {
+    crate::files::check_upload(up, FM_BLOCKED_EXT, &crate::files::upload_allowed_ext(db).await)
 }
 
 fn fmt_mtime(md: &std::fs::Metadata) -> String {
@@ -1114,7 +1106,7 @@ async fn upload(mut ctx: Ctx, id: i64) -> Response {
             err_msg = Some(format!("File upload failed: {} exceeds maximum size ({} bytes)", up.filename, max_size));
             continue;
         }
-        let clean = match validate_fm_upload(&up) {
+        let clean = match validate_fm_upload(ctx.db(), &up).await {
             Ok(n) => n,
             Err(e) => {
                 err_msg = Some(format!("File upload failed: {}", e));

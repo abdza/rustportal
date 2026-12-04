@@ -18,10 +18,28 @@ pub fn sanitize_filename(name: &str) -> String {
     if clean.is_empty() { "file".into() } else { clean }
 }
 
-pub fn validate_upload(up: &Upload) -> Result<String> {
+/// Types a browser would run when opened (script, markup): blocked even when
+/// the `portal.upload_allowed_ext` setting lists them.
+const ALWAYS_BLOCKED_EXT: &[&str] = &["js", "html", "htm", "svg"];
+
+/// Extensions the `portal.upload_allowed_ext` setting unblocks: a Text setting
+/// ("jar, py") or an Array setting, case and leading dots ignored.
+pub async fn upload_allowed_ext(db: &Db) -> Vec<String> {
+    let items: Vec<String> = match web::setting(db, "portal.upload_allowed_ext").await {
+        Some(Value::Array(a)) => a.iter().map(db::vs).collect(),
+        Some(v) => db::vs(&v).split([',', ';', ' ', '\n']).map(str::to_string).collect(),
+        None => vec![],
+    };
+    items.iter().map(|x| x.trim().trim_start_matches('.').to_lowercase()).filter(|x| !x.is_empty()).collect()
+}
+
+/// The upload's clean name, or why it is refused: its extension is in `blocked`
+/// and not unblocked by `allowed`, or it is a Windows/Linux executable.
+pub fn check_upload(up: &Upload, blocked: &[&str], allowed: &[String]) -> Result<String> {
     let name = sanitize_filename(&up.filename);
     let ext = name.rsplit('.').next().unwrap_or("").to_lowercase();
-    if name.contains('.') && BLOCKED_EXT.contains(&ext.as_str()) {
+    let unblocked = allowed.iter().any(|a| *a == ext) && !ALWAYS_BLOCKED_EXT.contains(&ext.as_str());
+    if name.contains('.') && blocked.contains(&ext.as_str()) && !unblocked {
         return Err(anyhow!("File type .{} is not allowed", ext));
     }
     if up.head().starts_with(b"MZ") || up.head().starts_with(b"\x7fELF") {
@@ -30,9 +48,13 @@ pub fn validate_upload(up: &Upload) -> Result<String> {
     Ok(name)
 }
 
+pub async fn validate_upload(db: &Db, up: &Upload) -> Result<String> {
+    check_upload(up, BLOCKED_EXT, &upload_allowed_ext(db).await)
+}
+
 /// Write an upload under `dir` (never overwriting) and register a FileLink.
 pub async fn store_upload(db: &Db, up: &Upload, dir: &str, module: &str, slug: &str, tracker_slug: Option<&str>, data_id: Option<i64>) -> Result<i64> {
-    let name = validate_upload(up)?;
+    let name = validate_upload(db, up).await?;
     tokio::fs::create_dir_all(dir).await?;
     let mut target = PathBuf::from(dir).join(&name);
     let mut n = 1;
@@ -996,7 +1018,7 @@ fn opt_int(v: String) -> Value {
 }
 
 async fn save_uploaded_file_for_link(ctx: &Ctx, up: &Upload, module: &str) -> Result<(String, i64)> {
-    let clean = validate_upload(up)?;
+    let clean = validate_upload(ctx.db(), up).await?;
     let max_size: u64 = if let Some(u) = &ctx.user {
         web::setting_str(ctx.db(), &format!("filemanager_max_{}", s(u, "userid")))
             .await
@@ -1319,6 +1341,19 @@ pub async fn stream(ctx: Ctx, id: Option<i64>) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn upload_allow_list_unblocks_but_not_browser_types() {
+        let up = |n: &str, b: &[u8]| Upload::from_bytes(n, "application/octet-stream", b.to_vec());
+        let none: Vec<String> = vec![];
+        let jar: Vec<String> = vec!["jar".into(), "svg".into(), "exe".into()];
+        assert!(check_upload(&up("lib.jar", b"PK\x03\x04"), BLOCKED_EXT, &none).is_err());
+        assert_eq!(check_upload(&up("Lib.JAR", b"PK\x03\x04"), BLOCKED_EXT, &jar).unwrap(), "Lib.JAR");
+        // script/markup types and executable headers stay refused
+        assert!(check_upload(&up("x.svg", b"<svg"), BLOCKED_EXT, &jar).is_err());
+        assert!(check_upload(&up("x.exe", b"MZ\x90\x00"), BLOCKED_EXT, &jar).is_err());
+        assert!(check_upload(&up("x.py", b"print"), BLOCKED_EXT, &jar).is_err());
+    }
 
     #[test]
     fn byte_range_parsing() {
