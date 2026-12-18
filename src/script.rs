@@ -1239,6 +1239,12 @@ impl std::fmt::Debug for PortalServiceObj {
 }
 
 impl MObj for PortalServiceObj {
+    // A Groovy service object is always truthy: translated g6 templates guard their
+    // lookups with `svc = ps ... if (eid and svc)`. As a map with no keys it was falsy.
+    fn is_true(self: &Arc<Self>) -> bool {
+        true
+    }
+
     fn call_method(
         self: &Arc<Self>,
         _state: &minijinja::State,
@@ -1460,10 +1466,21 @@ impl Sc {
             }
             ctx.insert("session".into(), Value::Object(sess));
         }
+        // `ps=portalService` handed on through include_page/render_page arrives here as
+        // JSON - an empty map - so a null or empty ps/portalService means the service.
+        let not_service = |v: Option<&Value>| match v {
+            None | Some(Value::Null) => true,
+            Some(Value::Object(m)) => m.is_empty(),
+            _ => false,
+        };
+        let fix_ps = not_service(ctx.get("ps"));
+        let fix_psvc = not_service(ctx.get("portalService"));
         let mut mctx: BTreeMap<String, MV> = ctx.into_iter().map(|(k, v)| (k, j2m(&v))).collect();
         let ps_obj = MV::from_object(PortalServiceObj(self.inner.clone()));
-        mctx.entry("portalService".into()).or_insert_with(|| ps_obj.clone());
-        if mctx.get("ps").map(|v| v.is_none() || v.is_undefined()).unwrap_or(true) {
+        if fix_psvc {
+            mctx.insert("portalService".into(), ps_obj.clone());
+        }
+        if fix_ps {
             mctx.insert("ps".into(), ps_obj);
         }
         mctx.entry("System".into()).or_insert_with(|| MV::from_object(SystemObj));
